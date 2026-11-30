@@ -4,20 +4,20 @@ A small Android framework-based home launcher for the **Fire TV Cube 3 (AFTGAZL,
 
 ## Download
 
-Download from **[this fork's Releases](https://github.com/angelcode1/lightweight_androidtv_launcher/releases)**. Select the newest Gazelle prerelease and download:
+Download from **[the latest stable release](https://github.com/angelcode1/lightweight_androidtv_launcher/releases/latest)** and download:
 
 - `gazelle-launcher-*-release-signed.apk` — normal APK installer.
 - `gazelle-launcher-privileged-v*.zip` — Magisk module variant for privileged Fire OS launcher permissions; use on a rooted Cube only.
 - `APK-CERTIFICATE.txt`, `SHA256SUMS.txt`, `SIGNING-MODE.txt` — verification and signing metadata.
 
-**Important signing limitation:** releases made without permanent keystore secrets use a new temporary signing key each run. Those APKs **cannot upgrade each other in place**, even with a higher version code. You must uninstall the older different-key package first, which may erase app data. The earlier `v1.6.1-gazelle.13` release used a temporary key. Only a consistent permanent signing keystore permits normal future in-place upgrades.
+**Important signing limitation:** historical temporary-key prereleases used a new signing key each run. Those APKs **cannot upgrade each other in place**, even with a higher version code. You must uninstall the older different-key package first, which may erase app data. The earlier `v1.6.1-gazelle.13` release used a temporary key. Only a consistent permanent signing keystore permits normal future in-place upgrades.
 
 ## Install on Cube 3
 
 Install the downloaded APK using ADB, then select Gazelle as HOME:
 
 ```bash
-adb install -r gazelle-launcher-1.6.1-gazelle.14-release-signed.apk
+adb install -r /path/to/downloaded-release-signed.apk
 adb shell cmd package set-home-activity com.gazelle.launcher/com.tvlauncher.MainActivity
 ```
 
@@ -61,9 +61,9 @@ There are no `github` or `fdroid` product flavors in this Gazelle fork.
 
 - [Gazelle CI](.github/workflows/ci.yml): on pushes to `main` and PRs; runs tests, lint and debug/release builds, and uploads the installable debug APK and unsigned release APK as temporary workflow artifacts.
 - [Unsigned verification](.github/workflows/release.yml): manual build artifact without creating a tag or release.
-- [Signed publication](.github/workflows/signed-release.yml): on `main` version updates in `app/build.gradle`, explicit `.github/release-trigger` changes, or manual dispatch. Verifies APK package/version/signature and publishes an immutable tagged prerelease plus a Magisk module ZIP.
+- [Signed publication](.github/workflows/signed-release.yml): on `main` version updates in `app/build.gradle`, explicit `.github/release-trigger` changes, or manual dispatch. Verifies APK package/version/signature and publishes an tagged stable release plus a Magisk module ZIP.
 
-A new release **must** increment both `versionName` and `versionCode` in `app/build.gradle`; tags cannot be reused. GitHub Actions signs using four optional repository secrets:
+A new release **must** increment both `versionName` and `versionCode` in `app/build.gradle`; tags cannot be reused. GitHub Actions signs using four required repository secrets:
 
 ```text
 GAZELLE_SIGNING_KEYSTORE_B64
@@ -72,7 +72,7 @@ GAZELLE_SIGNING_KEY_ALIAS
 GAZELLE_SIGNING_KEY_PASSWORD
 ```
 
-When all are present, the permanent key is used; when none are present, the workflow creates an explicitly **temporary-key test prerelease** with the upgrade limitation above. Partial secrets cause a hard failure.
+The workflow requires all four secrets and verifies the permanent signing certificate before publishing.
 
 ## Screenshots
 

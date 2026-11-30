@@ -8,14 +8,16 @@ import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.HashSet
+import java.util.UUID
 import java.util.Random
 import kotlin.math.min
 
@@ -33,6 +35,7 @@ object NatureWallpaperManager {
 
     private const val PREFS_NAME = "gazelle_wallpaper"
     private const val PREF_SOURCE = "source"
+    private const val PREF_REVISION = "source_revision"
     private const val PREF_INTERVAL = "interval"
     private const val PREF_CUSTOM_URL = "custom_url"
     private const val PREF_DIM = "dim"
@@ -60,7 +63,8 @@ object NatureWallpaperManager {
     private const val MAX_JSON_DEPTH = 8
 
     private val stateLock = Any()
-    private val activeRefreshKeys = HashSet<String>()
+    private val activeRefreshes = mutableMapOf<RefreshConfig, Any>()
+    private val manifestLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val random = Random()
 
@@ -73,7 +77,8 @@ object NatureWallpaperManager {
 
     private data class RefreshConfig(
         val source: String,
-        val customUrl: String
+        val customUrl: String,
+        val revision: String
     ) {
         val key: String
             get() = if (source == SOURCE_CUSTOM) "$source\n$customUrl" else source
@@ -90,14 +95,24 @@ object NatureWallpaperManager {
             ?: SOURCE_SOLID
     }
 
-    fun setSource(context: Context, source: String) = synchronized(stateLock) {
+    fun sourceRevision(context: Context): String = snapshotConfig(context).revision
+
+    fun configureSource(
+        context: Context,
+        source: String,
+        customUrl: String? = null,
+        revision: String? = null
+    ) = synchronized(stateLock) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(PREF_SOURCE, SOURCE_SOLID) != source) {
-            prefs.edit()
-                .putString(PREF_SOURCE, source)
-                .putLong(PREF_LAST_FETCH, 0L)
-                .apply()
+        val old = snapshotConfig(context)
+        val url = customUrl?.trim() ?: getCustomUrl(context)
+        val changed = source != old.source || (source == SOURCE_CUSTOM && url != old.customUrl)
+        val edit = prefs.edit().putString(PREF_SOURCE, source).putString(PREF_CUSTOM_URL, url)
+        if (changed || revision != null) {
+            edit.putString(PREF_REVISION, revision ?: UUID.randomUUID().toString())
         }
+        if (changed) edit.putLong(PREF_LAST_FETCH, 0L)
+        edit.apply()
     }
 
     fun getInterval(context: Context): Long {
@@ -116,17 +131,6 @@ object NatureWallpaperManager {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(PREF_CUSTOM_URL, "")
             .orEmpty()
-    }
-
-    fun setCustomUrl(context: Context, url: String) = synchronized(stateLock) {
-        val trimmed = url.trim()
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(PREF_CUSTOM_URL, "").orEmpty() != trimmed) {
-            prefs.edit()
-                .putString(PREF_CUSTOM_URL, trimmed)
-                .putLong(PREF_LAST_FETCH, 0L)
-                .apply()
-        }
     }
 
     fun isDimEnabled(context: Context): Boolean {
@@ -199,26 +203,28 @@ object NatureWallpaperManager {
         context: Context,
         force: Boolean,
         onComplete: (RefreshResult) -> Unit = {}
-    ) {
+    ): () -> Unit {
         val config = snapshotConfig(context)
         if (config.source == SOURCE_SOLID) {
             mainHandler.post { onComplete(RefreshResult.SUCCESS) }
-            return
+            return {}
         }
 
         if (!force && !shouldRefresh(context)) {
             mainHandler.post { onComplete(RefreshResult.SUCCESS) }
-            return
+            return {}
         }
 
+        val owner = Any()
         synchronized(stateLock) {
-            if (!activeRefreshKeys.add(config.key)) {
+            if (activeRefreshes.containsKey(config)) {
                 mainHandler.post { onComplete(RefreshResult.BUSY) }
-                return
+                return {}
             }
+            activeRefreshes[config] = owner
         }
 
-        Thread {
+        val worker = Thread {
             var result = RefreshResult.FAILED
             val deadline = SystemClock.elapsedRealtime() + MAX_REFRESH_DURATION_MS
             try {
@@ -245,7 +251,8 @@ object NatureWallpaperManager {
                             context = context,
                             temp = temp,
                             config = config,
-                            candidate = candidate
+                            candidate = candidate,
+                            owner = owner
                         )
                     }
                 }
@@ -255,21 +262,30 @@ object NatureWallpaperManager {
                 result = RefreshResult.FAILED
             } finally {
                 synchronized(stateLock) {
-                    activeRefreshKeys.remove(config.key)
+                    if (activeRefreshes[config] === owner) activeRefreshes.remove(config)
                 }
                 mainHandler.post { onComplete(result) }
             }
         }.apply {
             name = "gazelle-wallpaper-refresh"
             isDaemon = true
-        }.start()
+        }
+        worker.start()
+        return {
+            synchronized(stateLock) {
+                if (activeRefreshes[config] === owner) activeRefreshes.remove(config)
+            }
+            worker.interrupt()
+        }
     }
 
     private fun snapshotConfig(context: Context): RefreshConfig = synchronized(stateLock) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val source = prefs.getString(PREF_SOURCE, SOURCE_SOLID) ?: SOURCE_SOLID
         RefreshConfig(
-            source = prefs.getString(PREF_SOURCE, SOURCE_SOLID) ?: SOURCE_SOLID,
-            customUrl = prefs.getString(PREF_CUSTOM_URL, "").orEmpty()
+            source = source,
+            customUrl = if (source == SOURCE_CUSTOM) getCustomUrl(context) else "",
+            revision = prefs.getString(PREF_REVISION, "").orEmpty()
         )
     }
 
@@ -277,10 +293,11 @@ object NatureWallpaperManager {
         context: Context,
         temp: File,
         config: RefreshConfig,
-        candidate: WallpaperCandidate
+        candidate: WallpaperCandidate,
+        owner: Any
     ): RefreshResult = synchronized(stateLock) {
         val current = snapshotConfig(context)
-        if (current != config) {
+        if (current != config || activeRefreshes[config] !== owner) {
             temp.delete()
             return@synchronized RefreshResult.STALE
         }
@@ -342,50 +359,57 @@ object NatureWallpaperManager {
         previousUrl: String,
         deadline: Long
     ): WallpaperCandidate? {
-        val manifest = fetchAmazonManifest(context, deadline) ?: return null
-        val root = try {
-            JSONTokener(manifest).nextValue()
-        } catch (_: Exception) {
-            return null
+        val cache = AtomicFile(File(context.cacheDir, AMAZON_MANIFEST_CACHE))
+        val fresh = fetchText(AMAZON_MANIFEST_URL, deadline)
+        val candidates = parseAmazonManifest(fresh)
+        if (candidates.isEmpty()) {
+            val cached = synchronized(manifestLock) {
+                try {
+                    cache.openRead().use { input ->
+                        if (input.channel.size() in 1..MAX_TEXT_BYTES) input.bufferedReader().readText()
+                        else null
+                    }
+                } catch (_: IOException) {
+                    null
+                }
+            }
+            return chooseAmazonCandidate(parseAmazonManifest(cached), previousUrl)
         }
-
-        val candidates = mutableListOf<WallpaperCandidate>()
-        collectAmazonCandidates(root, candidates, 0)
-
-        val unique = LinkedHashMap<String, WallpaperCandidate>()
-        candidates.forEach { candidate ->
-            unique[candidate.url] = candidate
+        synchronized(manifestLock) {
+            try {
+                val output = cache.startWrite()
+                try {
+                    output.write(requireNotNull(fresh).toByteArray())
+                    cache.finishWrite(output)
+                } catch (_: IOException) {
+                    cache.failWrite(output)
+                }
+            } catch (_: IOException) {
+                // A valid network response is usable even when the cache is full.
+            }
         }
-
-        val pool = unique.values
-            .filter { it.url != previousUrl }
-            .ifEmpty { unique.values.toList() }
-
-        if (pool.isEmpty()) return null
-        return pool[random.nextInt(pool.size)]
+        return chooseAmazonCandidate(candidates, previousUrl)
     }
 
-    private fun fetchAmazonManifest(context: Context, deadline: Long): String? {
-        val cache = File(context.cacheDir, AMAZON_MANIFEST_CACHE)
-        val fresh = fetchText(AMAZON_MANIFEST_URL, deadline)
-
-        if (!fresh.isNullOrBlank()) {
-            try {
-                cache.writeText(fresh)
-            } catch (_: Exception) {
-            }
-            return fresh
+    private fun parseAmazonManifest(text: String?): List<WallpaperCandidate> {
+        if (text.isNullOrBlank()) return emptyList()
+        val root = try {
+            JSONTokener(text).nextValue()
+        } catch (_: org.json.JSONException) {
+            return emptyList()
         }
+        val candidates = mutableListOf<WallpaperCandidate>()
+        collectAmazonCandidates(root, candidates, 0)
+        return candidates.associateBy { it.url }.values.toList()
+    }
 
-        return try {
-            if (cache.exists() && cache.length() in 1..MAX_TEXT_BYTES) {
-                cache.readText()
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
+    private fun chooseAmazonCandidate(
+        candidates: List<WallpaperCandidate>,
+        previousUrl: String
+    ): WallpaperCandidate? {
+        if (candidates.isEmpty()) return null
+        val pool = candidates.filter { it.url != previousUrl }.ifEmpty { candidates }
+        return pool[random.nextInt(pool.size)]
     }
 
     private fun collectAmazonCandidates(

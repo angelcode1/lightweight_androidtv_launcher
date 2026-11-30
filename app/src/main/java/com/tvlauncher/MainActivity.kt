@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     @Volatile
     private var wallpaperLoadGeneration = 0
 
+    private var displayedTiles: List<HomeTile>? = null
+
     private data class HomeTile(
         val entry: AppEntry,
         val icon: Drawable
@@ -70,6 +72,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         repository = AppRepository(this)
         setContentView(buildUi())
+        populateRow(emptyList())
+        appRow.getChildAt(0).requestFocus()
     }
 
     override fun onStart() {
@@ -394,6 +398,9 @@ class MainActivity : Activity() {
     }
 
     private fun populateRow(tiles: List<HomeTile>) {
+        if (tiles == displayedTiles) return
+        displayedTiles = tiles
+        val restoreFocus = appRow.hasFocus()
         appRow.removeAllViews()
         visibleEntries = tiles.map { it.entry }
 
@@ -406,7 +413,7 @@ class MainActivity : Activity() {
 
         appRow.addView(createAddTile(tiles.size), tileLayoutParams())
 
-        appRow.post {
+        if (restoreFocus) {
             val target = lastFocusedPosition
                 .coerceIn(0, (appRow.childCount - 1).coerceAtLeast(0))
             appRow.getChildAt(target)?.requestFocus()
@@ -828,27 +835,20 @@ class MainActivity : Activity() {
             }
         )
 
+        fun applySettings(forceRefresh: Boolean) {
+            NatureWallpaperManager.configureSource(this, sourceKeys[sourceIndex], customUrl.text.toString())
+            NatureWallpaperManager.setInterval(this, intervalValues[intervalIndex])
+            NatureWallpaperManager.setDimEnabled(this, dim.isChecked)
+            NatureWallpaperManager.setCaptionEnabled(this, caption.isChecked)
+            scheduleWallpaperLoad()
+            refreshWallpaperIfNeeded(force = forceRefresh)
+        }
+
         AlertDialog.Builder(this)
             .setTitle(R.string.wallpaper_settings)
             .setView(panel)
-            .setPositiveButton(R.string.done) { _, _ ->
-                NatureWallpaperManager.setSource(this, sourceKeys[sourceIndex])
-                NatureWallpaperManager.setInterval(this, intervalValues[intervalIndex])
-                NatureWallpaperManager.setCustomUrl(this, customUrl.text.toString())
-                NatureWallpaperManager.setDimEnabled(this, dim.isChecked)
-                NatureWallpaperManager.setCaptionEnabled(this, caption.isChecked)
-
-                scheduleWallpaperLoad()
-                refreshWallpaperIfNeeded(force = true)
-            }
-            .setNeutralButton(R.string.wallpaper_refresh_now) { _, _ ->
-                NatureWallpaperManager.setSource(this, sourceKeys[sourceIndex])
-                NatureWallpaperManager.setInterval(this, intervalValues[intervalIndex])
-                NatureWallpaperManager.setCustomUrl(this, customUrl.text.toString())
-                NatureWallpaperManager.setDimEnabled(this, dim.isChecked)
-                NatureWallpaperManager.setCaptionEnabled(this, caption.isChecked)
-                refreshWallpaperIfNeeded(force = true)
-            }
+            .setPositiveButton(R.string.done) { _, _ -> applySettings(false) }
+            .setNeutralButton(R.string.wallpaper_refresh_now) { _, _ -> applySettings(true) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }

@@ -261,7 +261,7 @@ At commit af4fb8e, all Kotlin source files compiled against android-34.jar using
 
 Subsequent fixes changed sampling, pinned-app repair, wallpaper source-race handling, HOME lifecycle behavior, added the Amazon Collection provider/caption UI, and moved HOME app/icon plus wallpaper decode work off the main thread. Those changes require the same compile/test pass again before the branch should be treated as build-verified.
 
-The CI workflow runs `assembleRelease` as an unsigned verification build to exercise R8 and `shrinkResources`. The separate `signed-release.yml` workflow publishes signed prerelease APKs from `main` on version bumps or manual dispatch. Permanent release signatures require repository signing secrets; otherwise it uses a one-off temporary key.
+The CI workflow runs `assembleRelease` as an unsigned verification build to exercise R8 and `shrinkResources`. The separate `signed-release.yml` workflow publishes stable, permanently signed APKs from `main` on version bumps or manual dispatch. All four permanent signing secrets are required.
 
 Cube debloat compatibility notes are in `docs/cube3-debloat-policy.md`; the stock screensaver/local-gallery packages are intentionally kept separate from Gazelle's HOME wallpaper provider.
 

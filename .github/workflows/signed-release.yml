@@ -60,13 +60,16 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
 
-      - name: Read version and refuse tag reuse
+      - name: Require a new tag and increasing stable version code
+        env:
+          GH_TOKEN: ${{ github.token }}
         id: version
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os, pathlib, re, subprocess
+          from tools.release_signing import check_version_code
           text = pathlib.Path('app/build.gradle').read_text()
           names = re.findall(r'^\s*versionName\s+"([0-9A-Za-z.-]+)"', text, re.M)
           codes = re.findall(r'^\s*versionCode\s+(\d+)', text, re.M)
@@ -75,6 +78,11 @@ jobs:
           tag = 'v' + names[0]
           if subprocess.run(['git', 'show-ref', '--verify', '--quiet', 'refs/tags/' + tag]).returncode == 0:
               raise SystemExit('Tag already exists; bump versionName and versionCode')
+          tags = subprocess.check_output([
+              'gh', 'api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100',
+              '--jq', '.[] | select(.draft == false and .prerelease == false) | .tag_name'
+          ], text=True).splitlines()
+          check_version_code(int(codes[0]), tags)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'name={names[0]}\ncode={codes[0]}\ntag={tag}\n')
           PY

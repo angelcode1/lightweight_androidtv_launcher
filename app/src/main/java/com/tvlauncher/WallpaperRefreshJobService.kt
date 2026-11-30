@@ -7,28 +7,35 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.PersistableBundle
+import java.util.UUID
 
 class WallpaperRefreshJobService : JobService() {
+    private var running: JobParameters? = null
+    private var cancelRefresh: (() -> Unit)? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
         val extras = params.extras
         val command = extras.getString(EXTRA_COMMAND, ControlReceiver.ACTION_WALLPAPER_REFRESH)
         val requestId = extras.getString(ControlReceiver.EXTRA_REQUEST_ID, "")
         val replyPackage = extras.getString(ControlReceiver.EXTRA_REPLY_PACKAGE, "")
 
-        if (command == ControlReceiver.ACTION_WALLPAPER_SET_SOURCE) {
-            val source = extras.getString(ControlReceiver.EXTRA_SOURCE, "")
-            NatureWallpaperManager.setSource(applicationContext, source)
-            extras.getString(ControlReceiver.EXTRA_CUSTOM_URL, "")
-                .takeIf { it.isNotEmpty() }
-                ?.let { NatureWallpaperManager.setCustomUrl(applicationContext, it) }
+        val revision = extras.getString(EXTRA_REVISION)
+        if (command == ControlReceiver.ACTION_WALLPAPER_SET_SOURCE &&
+            revision != NatureWallpaperManager.sourceRevision(this)
+        ) {
+            sendFinalResult(requestId, replyPackage, command, false, "superseded")
+            return false
         }
 
-        NatureWallpaperManager.refreshAsync(
+        running = params
+        cancelRefresh = NatureWallpaperManager.refreshAsync(
             applicationContext,
             force = true
         ) { result ->
+            if (running !== params) return@refreshAsync
+            running = null
+            cancelRefresh = null
             val success = result == NatureWallpaperManager.RefreshResult.SUCCESS
             if (success) {
                 notifyWallpaperChanged()
@@ -65,6 +72,9 @@ class WallpaperRefreshJobService : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        running = null
+        cancelRefresh?.invoke()
+        cancelRefresh = null
         return true
     }
 
@@ -97,6 +107,8 @@ class WallpaperRefreshJobService : JobService() {
         private const val JOB_ID = 0x475A11
         private const val EXTRA_COMMAND = "job_command"
 
+        private const val EXTRA_REVISION = "source_revision"
+
         enum class ScheduleResult {
             ACCEPTED,
             BUSY,
@@ -114,18 +126,14 @@ class WallpaperRefreshJobService : JobService() {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE)
                 as? JobScheduler ?: return ScheduleResult.FAILED
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                if (scheduler.getPendingJob(JOB_ID) != null) {
-                    return ScheduleResult.BUSY
-                }
-            }
+            if (scheduler.allPendingJobs.any { it.id == JOB_ID }) return ScheduleResult.BUSY
 
+            val revision = UUID.randomUUID().toString()
             val extras = PersistableBundle().apply {
                 putString(EXTRA_COMMAND, command)
                 putString(ControlReceiver.EXTRA_REQUEST_ID, requestId)
                 putString(ControlReceiver.EXTRA_REPLY_PACKAGE, replyPackage)
-                if (source != null) putString(ControlReceiver.EXTRA_SOURCE, source)
-                if (customUrl != null) putString(ControlReceiver.EXTRA_CUSTOM_URL, customUrl)
+                if (source != null) putString(EXTRA_REVISION, revision)
             }
 
             return try {
@@ -138,6 +146,9 @@ class WallpaperRefreshJobService : JobService() {
                     .build()
 
                 if (scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS) {
+                    if (source != null) {
+                        NatureWallpaperManager.configureSource(context, source, customUrl?.takeIf { it.isNotEmpty() }, revision)
+                    }
                     ScheduleResult.ACCEPTED
                 } else {
                     ScheduleResult.FAILED

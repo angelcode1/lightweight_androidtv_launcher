@@ -160,6 +160,12 @@ def link_cube(record, release, assets, fingerprint):
         return
     if old.get('signing_mode') == 'permanent' and old.get('signer_sha256') != fingerprint:
         raise ValueError('Cube3 already pins a different permanent signer; refusing key rotation')
+    if old.get('signing_mode') == 'permanent':
+        if record['version_code'] < old['version_code']:
+            raise ValueError('Refusing to downgrade the pinned launcher')
+        if record['version_code'] == old['version_code'] and any(
+                updated[key] != old.get(key) for key in ('apk_sha256', 'archive_sha256')):
+            raise ValueError('Release bytes changed at the pinned version code')
     body = {'message': 'Pin permanent-key Gazelle Launcher ' + record['version_name'] + ' release checksums',
             'content': base64.b64encode((json.dumps(updated, indent=2) + '\n').encode()).decode(),
             'sha': remote['sha'], 'branch': 'main'}

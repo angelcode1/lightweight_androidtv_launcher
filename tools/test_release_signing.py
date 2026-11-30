@@ -98,6 +98,26 @@ class CubeChecksumWiring(unittest.TestCase):
             setup.link_cube(record, release, assets, '3' * 64)
         update.assert_not_called()
 
+    def test_same_signer_cannot_downgrade_or_replace_release_bytes(self):
+        record, release, assets = self.fixtures()
+        for code in (record['version_code'] + 1, record['version_code']):
+            old = dict(signing_mode='permanent', signer_sha256='3' * 64,
+                       version_code=code, apk_sha256='a' * 64, archive_sha256='b' * 64)
+            with self.subTest(code=code), patch.object(setup, 'contents', return_value=({'sha': 'blob'}, old)), patch.object(setup, 'api') as update:
+                with self.assertRaises(ValueError):
+                    setup.link_cube(record, release, assets, '3' * 64)
+                update.assert_not_called()
+
+    def test_version_code_must_exceed_every_stable_release(self):
+        for proposed in (9, 10, 11):
+            with self.subTest(proposed=proposed), patch.object(signing.subprocess, 'check_output',
+                    side_effect=['versionCode 8', 'versionCode 10']):
+                if proposed <= 10:
+                    with self.assertRaises(ValueError):
+                        signing.check_version_code(proposed, ['v1', 'v2'])
+                else:
+                    signing.check_version_code(proposed, ['v1', 'v2'])
+
     def test_secret_uploads_use_stdin(self):
         with patch.object(setup.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'')) as command:
             setup.gh('secret', 'set', 'EXAMPLE', '--repo', setup.REPO, data=b'private-value')

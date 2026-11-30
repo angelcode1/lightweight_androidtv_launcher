@@ -43,4 +43,5 @@
     <string name="wallpaper_refreshing">Fetching wallpaper…</string>
     <string name="wallpaper_refresh_failed">Could not fetch a wallpaper.</string>
     <string name="wallpaper_note">Foreground refreshes run only when needed. HA-triggered refreshes use a short-lived job.</string>
+    <string name="unavailable_pin">%1$s · Unavailable</string>
 </resources>

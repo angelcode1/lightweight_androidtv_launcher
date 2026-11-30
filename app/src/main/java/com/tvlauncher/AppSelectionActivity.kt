@@ -1,6 +1,7 @@
 package com.tvlauncher
 
 import android.app.Activity
+import android.content.ComponentName
 import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
@@ -18,6 +19,9 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.LinkedHashSet
 import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class AppSelectionActivity : Activity() {
     private lateinit var repository: AppRepository
@@ -28,6 +32,7 @@ class AppSelectionActivity : Activity() {
 
     private val selected = LinkedHashSet<String>()
     private var allEntries: List<AppEntry> = emptyList()
+    private val iconWorker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>())
     private var query: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -157,11 +162,18 @@ class AppSelectionActivity : Activity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
+        val initialPins = selected.toList()
         Thread {
             val loaded = repository.queryLaunchableApps()
+            val launchableIds = loaded.mapTo(HashSet()) { it.id }
+            val unavailable = initialPins.filterNot { it in launchableIds }.mapNotNull { id ->
+                val component = ComponentName.unflattenFromString(id) ?: return@mapNotNull null
+                AppEntry(component, component.packageName, component.packageName, component.className,
+                    isTvApp = false, available = false)
+            }
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                allEntries = loaded
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                allEntries = loaded + unavailable
                 applyFilter()
                 listView.requestFocus()
             }
@@ -191,6 +203,7 @@ class AppSelectionActivity : Activity() {
     }
 
     override fun onDestroy() {
+        iconWorker.shutdownNow()
         repository.clearIconCache()
         super.onDestroy()
     }
@@ -204,14 +217,12 @@ class AppSelectionActivity : Activity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val row: LinearLayout
-            val icon: ImageView
             val labels: TextView
             val mark: TextView
 
             if (convertView is LinearLayout && convertView.tag is RowHolder) {
                 row = convertView
                 val holder = row.tag as RowHolder
-                icon = holder.icon
                 labels = holder.labels
                 mark = holder.mark
             } else {
@@ -222,7 +233,7 @@ class AppSelectionActivity : Activity() {
                     minimumHeight = dp(72)
                 }
 
-                icon = ImageView(this@AppSelectionActivity)
+                val icon = ImageView(this@AppSelectionActivity)
                 row.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)))
 
                 labels = TextView(this@AppSelectionActivity).apply {
@@ -246,20 +257,47 @@ class AppSelectionActivity : Activity() {
             }
 
             val entry = getItem(position)
-            icon.setImageDrawable(repository.loadRoundedIcon(entry, dp(52)))
+            bindIcon(row.tag as RowHolder, entry)
             val kind = if (entry.isTvApp) "TV" else "Mobile"
-            labels.text = entry.label + "\n" + kind + " · " + entry.packageName
+            labels.text = if (!entry.available) {
+                getString(R.string.unavailable_pin, entry.packageName)
+            } else entry.label + "\n" + kind + " · " + entry.packageName
             mark.text = if (selected.contains(entry.id)) "✓" else ""
 
             return row
         }
     }
 
-    private data class RowHolder(
+    private fun bindIcon(holder: RowHolder, entry: AppEntry) {
+        val icon = holder.icon
+        if (icon.tag == entry.id) return
+        holder.pendingIcon?.let { iconWorker.remove(it) }
+        holder.pendingIcon = null
+        icon.setImageDrawable(null)
+        icon.tag = entry.id
+        if (!entry.available) return
+
+        val size = dp(52)
+        val task = Runnable {
+            val drawable = repository.loadRoundedIcon(entry, size)
+            runOnUiThread {
+                if (!isDestroyed && icon.tag == entry.id) {
+                    holder.pendingIcon = null
+                    icon.setImageDrawable(drawable)
+                }
+            }
+        }
+        holder.pendingIcon = task
+        iconWorker.execute(task)
+    }
+
+    private class RowHolder(
         val icon: ImageView,
         val labels: TextView,
         val mark: TextView
-    )
+    ) {
+        var pendingIcon: Runnable? = null
+    }
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density + 0.5f).toInt()

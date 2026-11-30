@@ -82,7 +82,7 @@ class ControlReceiver : BroadcastReceiver() {
 
                 val customUrl = intent.getStringExtra(EXTRA_CUSTOM_URL)
                 if (source == NatureWallpaperManager.SOURCE_SOLID) {
-                    NatureWallpaperManager.setSource(context, source)
+                    NatureWallpaperManager.configureSource(context, source, revision = java.util.UUID.randomUUID().toString())
                     context.sendBroadcast(
                         Intent(ACTION_WALLPAPER_CHANGED).setPackage(context.packageName)
                     )

@@ -22,6 +22,15 @@ def read_contract(path=CONTRACT):
     return record
 
 
+def check_version_code(proposed, stable_tags):
+    for tag in stable_tags:
+        gradle = subprocess.check_output(
+            ['git', 'show', f'refs/tags/{tag}:app/build.gradle'], text=True)
+        codes = re.findall(r'^\s*versionCode\s+(\d+)\s*$', gradle, re.M)
+        if len(codes) != 1 or proposed <= int(codes[0]):
+            raise ValueError(f'Expected a version code above the stable release {tag}')
+
+
 def prepare(output, record, env=None):
     env = dict(os.environ if env is None else env)
     if any(not env.get(name) for name in SECRETS):

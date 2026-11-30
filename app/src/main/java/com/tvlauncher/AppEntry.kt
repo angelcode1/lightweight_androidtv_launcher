@@ -7,7 +7,8 @@ data class AppEntry(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val isTvApp: Boolean
+    val isTvApp: Boolean,
+    val available: Boolean = true
 ) {
     val id: String
         get() = component.flattenToString()
