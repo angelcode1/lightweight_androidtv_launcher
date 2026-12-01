@@ -125,7 +125,28 @@ jobs:
           author=angelcode1
           description=Installs Gazelle Launcher as a privileged Fire OS system launcher
           EOF
-          (cd "$MODULE_DIR" && zip -r9 -X "$GITHUB_WORKSPACE/dist/gazelle-launcher-privileged-v${VERSION_CODE}.zip" module.prop system)
+          # Standard Magisk module installer so the ZIP installs from the Magisk app.
+          INSTALLER_DIR="$MODULE_DIR/META-INF/com/google/android"
+          mkdir -p "$INSTALLER_DIR"
+          printf '#MAGISK\n' > "$INSTALLER_DIR/updater-script"
+          cat > "$INSTALLER_DIR/update-binary" <<'EOF'
+          #!/sbin/sh
+          umask 022
+          ui_print() { echo "$1"; }
+          require_new_magisk() {
+            ui_print "Please install Magisk v20.4+"
+            exit 1
+          }
+          OUTFD=$2
+          ZIPFILE=$3
+          mount /data 2>/dev/null
+          [ -f /data/adb/magisk/util_functions.sh ] || require_new_magisk
+          . /data/adb/magisk/util_functions.sh
+          [ $MAGISK_VER_CODE -lt 20400 ] && require_new_magisk
+          install_module
+          exit 0
+          EOF
+          (cd "$MODULE_DIR" && zip -r9 -X "$GITHUB_WORKSPACE/dist/gazelle-launcher-privileged-v${VERSION_CODE}.zip" META-INF module.prop system)
           printf 'permanent\n' > dist/SIGNING-MODE.txt
           cp .github/release-signing.json dist/release-signing.json
           python3 - <<'PY'
