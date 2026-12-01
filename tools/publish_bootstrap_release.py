@@ -44,9 +44,9 @@ def check_record(record, contract):
     expected = 'release-bootstrap/gazelle-launcher-' + record['version_name'] + '-release-signed.apk'
     if (record.get('schema') != 1 or record.get('signing_mode') != 'permanent' or
             not re.fullmatch(r'[0-9A-Za-z.-]+', record['version_name']) or
-            type(record.get('version_code')) is not int or record['version_code'] < contract['first_version_code'] or
+            type(record.get('version_code')) is not int or record['version_code'] < contract['bootstrap_first_version_code'] or
             record.get('tag') != 'v' + record['version_name'] or record.get('signed_apk') != expected or
-            record.get('certificate_sha256') != contract['certificate_sha256'] or
+            record.get('certificate_sha256') != contract['bootstrap_certificate_sha256'] or
             any(not re.fullmatch(r'[0-9a-f]{64}', record.get(k, ''))
                 for k in ('unsigned_apk_sha256', 'signed_apk_sha256')) or
             not re.fullmatch(r'[0-9a-f]{40}', record.get('source_commit', '')) or

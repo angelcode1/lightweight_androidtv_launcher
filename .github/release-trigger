@@ -1,6 +1,6 @@
 gazelle-permanent-signing
-version=1.6.1-gazelle.15
-versionCode=10616
-requested=2026-10-29
+version=1.6.1-gazelle.16
+versionCode=10617
+requested=2026-12-01
 source=main
 signing=permanent-required
