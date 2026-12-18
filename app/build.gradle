@@ -17,8 +17,8 @@ android {
         applicationId "com.gazelle.launcher"
         minSdk 21
         targetSdk 34
-        versionCode 10617
-        versionName "1.6.1-gazelle.16"
+        versionCode 10618
+        versionName "1.6.1-gazelle.17"
     }
 
     signingConfigs {
