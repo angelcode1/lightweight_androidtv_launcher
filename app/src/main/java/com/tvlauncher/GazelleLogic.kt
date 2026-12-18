@@ -58,4 +58,15 @@ object GazelleLogic {
         }
         return result.toList()
     }
+
+    /** Moves [id] by [offset] places within [ids]; returns [ids] unchanged if it can't move. */
+    fun moveId(ids: List<String>, id: String, offset: Int): List<String> {
+        val from = ids.indexOf(id)
+        if (from < 0) return ids
+        val to = (from + offset).coerceIn(0, ids.size - 1)
+        if (to == from) return ids
+        val result = ids.toMutableList()
+        result.add(to, result.removeAt(from))
+        return result
+    }
 }

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -34,6 +35,7 @@ class AppSelectionActivity : Activity() {
     private var allEntries: List<AppEntry> = emptyList()
     private val iconWorker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>())
     private var query: String = ""
+    private var movingId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,7 +128,17 @@ class AppSelectionActivity : Activity() {
                 selected.add(entry.id)
             }
             updateBadge()
+            applyFilter()
+        }
+        listView.setOnItemLongClickListener { _, _, position, _ ->
+            val entry = adapter.getItem(position)
+            if (query.isNotEmpty() || !selected.contains(entry.id)) {
+                return@setOnItemLongClickListener false
+            }
+            movingId = entry.id
             adapter.notifyDataSetChanged()
+            Toast.makeText(this, R.string.move_hint, Toast.LENGTH_SHORT).show()
+            true
         }
 
         root.addView(
@@ -188,9 +200,44 @@ class AppSelectionActivity : Activity() {
         )
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val id = movingId ?: return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    moveSelected(id, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
+                // Key-ups pass through: the one ending the long-press must not reach the list as a click.
+                if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+                if (event.repeatCount == 0) {
+                    movingId = null
+                    adapter.notifyDataSetChanged()
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun moveSelected(id: String, offset: Int) {
+        val reordered = GazelleLogic.moveId(selected.toList(), id, offset)
+        if (reordered == selected.toList()) return
+        val top = listView.selectedView?.top ?: 0
+        selected.clear()
+        selected.addAll(reordered)
+        applyFilter()
+        // Selected apps lead the unfiltered list, so list position equals pin position.
+        listView.setSelectionFromTop(reordered.indexOf(id), top)
+    }
+
     private fun applyFilter() {
         val filtered = if (query.isEmpty()) {
-            allEntries
+            val byId = allEntries.associateBy { it.id }
+            selected.mapNotNull { byId[it] } + allEntries.filterNot { selected.contains(it.id) }
         } else {
             allEntries.filter { entry ->
                 entry.label.lowercase(Locale.ROOT).contains(query) ||
@@ -262,7 +309,15 @@ class AppSelectionActivity : Activity() {
             labels.text = if (!entry.available) {
                 getString(R.string.unavailable_pin, entry.packageName)
             } else entry.label + "\n" + kind + " · " + entry.packageName
-            mark.text = if (selected.contains(entry.id)) "✓" else ""
+            val pin = selected.indexOf(entry.id)
+            mark.text = when {
+                entry.id == movingId -> "↕"
+                pin >= 0 -> (pin + 1).toString()
+                else -> ""
+            }
+            row.setBackgroundColor(
+                if (entry.id == movingId) Color.rgb(40, 60, 96) else Color.TRANSPARENT
+            )
 
             return row
         }

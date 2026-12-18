@@ -56,4 +56,14 @@ class GazelleLogicTest {
             GazelleLogic.reconcileStoredIds(saved, replacements)
         )
     }
+
+    @Test
+    fun moveIdShiftsWithinBoundsAndIgnoresUnknownIds() {
+        val ids = listOf("a", "b", "c")
+        assertEquals(listOf("b", "a", "c"), GazelleLogic.moveId(ids, "a", 1))
+        assertEquals(listOf("a", "c", "b"), GazelleLogic.moveId(ids, "c", -1))
+        assertEquals(ids, GazelleLogic.moveId(ids, "a", -1))
+        assertEquals(ids, GazelleLogic.moveId(ids, "c", 1))
+        assertEquals(ids, GazelleLogic.moveId(ids, "x", 1))
+    }
 }

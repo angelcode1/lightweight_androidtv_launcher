@@ -23,6 +23,7 @@
     <string name="app_menu_move_right">Move right</string>
     <string name="app_menu_info">App info</string>
     <string name="app_launch_failed">Could not launch this app.</string>
+    <string name="move_hint">Up/Down to move, OK to place</string>
 
     <string name="wallpaper_settings">Wallpaper</string>
     <string name="wallpaper_source">Source</string>

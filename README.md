@@ -35,6 +35,7 @@ See [GAZELLE.md](GAZELLE.md) for additional installation, permission, Home Assis
 
 - Framework-only HOME carousel for up to 17 pinned apps plus the Add tile; roughly seven visible at once.
 - Supports Android TV and ordinary launcher activities, with app pin repair after app updates.
+- Reorder pins in **Add app**: selected apps are listed first in HOME order; long-press one, move it with Up/Down, press OK to place, then **Done**.
 - Optional solid, Bing AU, Amazon Fire TV Collection AU, nature, and custom HTTPS wallpaper modes.
 - Wallpaper refresh without a permanently resident background service.
 - Home Assistant satellite control through signature-protected Android broadcasts.
